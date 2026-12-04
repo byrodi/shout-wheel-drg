@@ -1,0 +1,14 @@
+# Built locally by drg (pak zips, logs)
+Release/
+Saved/
+Binaries/
+Intermediate/
+DerivedDataCache/
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+.vs/
+
+# Drawn by Tools/shout_wheel_art.py on every build
+Tools/art/

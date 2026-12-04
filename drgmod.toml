@@ -1,0 +1,23 @@
+id = "shout-wheel"
+name = "Shout Wheel"
+version = "0.1.0"
+author = "rodionmasalov"
+folder = "_ShoutWheel"
+prefix = "SW_"
+pak = "shout-wheel"
+asset_registry = false
+content_in_repo = true
+spec = "Tools/shout_wheel_spec.py"
+spec_args = []
+keep = []
+markers = ["_ShoutWheel", "SW_"]
+cvars = []
+
+[[pre]]
+kind = "pythonscript"
+script = "Tools/shout_wheel_import.py"
+done = "ShoutWheelArt: done"
+outputs = "Art"
+
+[test]
+spec = "Tools/shout_wheel_test.py"
