@@ -140,6 +140,7 @@ def write_all(out):
             ("petal_fill", petal, _fill(petal_distance)),
             ("petal_edge", petal, _edge(petal_distance)),
             ("petal_bar", petal, _fill(bar_distance)),
+            ("play", (0, 0, 11, 12), _fill(lambda x, y: max(1 - x, (x - 10) * 0.6 + abs(y - 6)))),
             ("right_mouse", (0, 0, 16, 20), _right_mouse),
             ("pointer", (0, 0, POINTER_SIZE, POINTER_SIZE), _pointer)):
         path = os.path.join(out, name + ".png")
