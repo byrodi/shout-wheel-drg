@@ -28,8 +28,8 @@ Assets (dependency order; Keys, Entry and Picker are declared first and filled a
   UI/SW_Page, UI/SW_Hub   Mod Hub page and hub (drgkit.bp.modhub; Mod Hub is loaded by path only)
   InitCave, InitSpacerig  loader children of SW_Mod
 
-Cost: nothing ticks while the wheel is closed. The core listens to keys (AnyKey, not consumed) and starts a one-shot
-timer on a press of the Shout key. The wheel ticks only while it is on screen (Slate does not tick a collapsed
+Cost: nothing ticks while the wheel is closed. The core listens to the game's Shout action and starts a one-shot
+timer on a press. The wheel ticks only while it is on screen (Slate does not tick a collapsed
 widget). Nothing scans the level; joining late costs nothing. The only network traffic is the game's own shout RPC.
 """
 import math
@@ -67,8 +67,6 @@ WINDOWWIDGET = FSD + "WindowWidget"
 WINDOWMANAGER = FSD + "WindowManager"
 PC = "/Script/Engine.PlayerController"
 CONTROLLER = "/Script/Engine.Controller"
-INPUTSETTINGS = "/Script/Engine.InputSettings"
-MAPPING = "/Script/Engine.InputActionKeyMapping"
 KEY = "/Script/InputCore.Key"
 SOUND = "/Script/Engine.SoundBase"
 TEXTURE = "/Script/Engine.Texture2D"
@@ -142,7 +140,7 @@ MENU_W, MENU_H = 100, 26
 
 
 EVENT_KINDS = {"event": ("then",), "boundevent": ("then",), "customevent": ("then",),
-               "inputkey": ("Pressed", "Released")}
+               "inputkey": ("Pressed", "Released"), "inputaction": ("Pressed", "Released")}
 
 
 def wired(graphs):
@@ -257,7 +255,7 @@ def wheel_tree():
 def wheel_members():
     variables = [
         t("Page", "int", default="0"), t("Hover", "int", default="-1"), t("Sens", "float", default="1.0"),
-        t("MenuHover", "bool"), t("Pointer", "struct", VEC2), t("T", "float"), t("Dt", "float"), t("Shown", "bool"),
+        t("MouseX", "float"), t("MouseY", "float"), t("MenuHover", "bool"), t("Pointer", "struct", VEC2), t("T", "float"), t("Dt", "float"), t("Shown", "bool"),
         t("Closing", "bool"), t("CloseAge", "float"), t("Chosen", "int", default="-1"), t("Fade", "float"),
         t("Ready", "bool"), t("HoverSnd", "object", SOUND), t("PageSnd", "object", SOUND),
         t("PagePulse", "float"), t("HMax", "float"), t("RingOpen", "float"),
@@ -300,7 +298,7 @@ def g_wheel_prepare():
 
 def g_wheel_open():
     g = G()
-    steps = [g.put("T", "0"), g.put("Closing", "false"), g.put("Chosen", "-1"), g.put("Hover", "-1"),
+    steps = [g.put("MouseX", "0"), g.put("MouseY", "0"), g.put("T", "0"), g.put("Closing", "false"), g.put("Chosen", "-1"), g.put("Hover", "-1"),
              g.put("MenuHover", "false"), g.put("Pointer", g.vec("0", "0")), g.put("PagePulse", "0"), g.put("Fade", "1"), g.put("Shown", "true")]
     for i in range(N):
         steps.append(g.put("H%d" % i, "0"))
@@ -346,13 +344,9 @@ def g_wheel_steer():
     """The pointer: the mouse moves it anywhere on the wheel (camera input is off while open). The petal in its
     direction is picked, unless it is over the centre octagon. A new pick clicks softly."""
     g = G()
-    pc = g.rv(UMG + "Widget:GetOwningPlayer")
-    has_pc = g.br(g.valid(pc))
-    delta = g.uid("call")
-    g.call(delta, PC + ":GetInputMouseDelta", target=pc)
     k = g.fmul(num(MOUSE_K), g.v("Sens"))
     # mouse up is positive Y; the screen's Y goes down
-    step = g.vec(g.fmul("@%s.DeltaX" % delta, k), g.fmul("@%s.DeltaY" % delta, g.fmul(k, "-1")))
+    step = g.vec(g.fmul(g.v("MouseX"), k), g.fmul(g.v("MouseY"), g.fmul(k, "-1")))
     raw = g.vadd(g.v("Pointer"), step)
     keep_in = g.put("Pointer", g.vmul(raw, g.fdiv(num(POINTER_MAX), g.fmax(g.vlen(raw), num(POINTER_MAX)))))
     ptr = g.v("Pointer")
@@ -374,7 +368,7 @@ def g_wheel_steer():
     tick = g.br(g.and_(g.valid(g.v("HoverSnd")), g.ine(g.v("Hover"), "-1")))
     snd = g.f(GS + ":PlaySound2D", Sound=g.v("HoverSnd"), VolumeMultiplier="0.45", PitchMultiplier="1.1",
               StartTime="0")
-    g.flow("entry", has_pc, keep_in, menu_hover, menu_face, changed, keep, tick, snd)
+    g.flow("entry", keep_in, g.put("MouseX", "0"), g.put("MouseY", "0"), menu_hover, menu_face, changed, keep, tick, snd)
     return g.data()
 
 
@@ -495,10 +489,10 @@ def entry_tree():
     badge["slot"] = {"HorizontalAlignment": "HAlign_Right", "VerticalAlignment": "VAlign_Center", "Padding": margin(2, 0, 4, 0)}
     badge_box = box("BindingBox", None, None, child=badge, var=True, slot=ui.hslot())
     badge_box.setdefault("props", {}).update({"bOverride_MaxDesiredWidth": "True", "MaxDesiredWidth": "52"})
-    triangle = image("PlayIcon", LIGHT_TEXT, size=(11, 12), var=True)
-    triangle["props"]["Brush"] = "(ImageSize=(X=11,Y=12),ResourceObject=Texture2D'%s')" % tex("Play")
-    triangle["slot"] = oslot("HAlign_Center", "VAlign_Center")
-    preview = w("Button", "ListenBtn", True, {"WidgetStyle": style, "IsFocusable": "False"}, children=[triangle])
+    icon = image("PlayIcon", ORANGE, size=(16, 16))
+    icon["props"]["Brush"] = "(ImageSize=(X=16,Y=16),ResourceObject=Texture2D'%s')" % tex("Play")
+    icon["slot"] = oslot("HAlign_Center", "VAlign_Center")
+    preview = w("Button", "ListenBtn", True, {"WidgetStyle": style, "IsFocusable": "False"}, children=[icon])
     listen = box("ListenBtnWrap", 24, 28, child=preview, var=True, slot=ui.hslot())
     btn["slot"] = ui.hslot(fill=True, valign="VAlign_Fill")
     row = hbox("Row", [btn, listen, badge_box], slot=oslot())
@@ -569,7 +563,6 @@ def g_entry_selected():
                g.k("SelectColor", A=colour(BLACK_TEXT), B=colour(LIGHT_TEXT), bPickA=on))),
            g.f(TEXTBLOCK + "SetColorAndOpacity", target=g.v("Binding"), InColorAndOpacity=g.slate_of(
                g.k("SelectColor", A=colour(BLACK_TEXT), B=colour(LIGHT_TEXT), bPickA=on))),
-           g.tint("PlayIcon", g.k("SelectColor", A=colour(BLACK_TEXT), B=colour(LIGHT_TEXT), bPickA=on)),
            g.tint("Bar", g.k("SelectColor", A=colour(ORANGE_LIGHT), B=colour(ui.BTN_BAR_DIM), bPickA=on)))
     return g.data()
 
@@ -631,7 +624,11 @@ def picker_tree():
     search = w("EditableTextBox", "Search", True, {"HintText": "Search shouts", "WidgetStyle": style,
                                                     "Padding": margin(10, 1, 10, 1)})
     heading = text("GroupsHeading", "SHOUT", CARBON, ui.F_LABEL, LABEL, var=True, slot=ui.hslot(fill=True))
-    toolbar = hbox("Tools", [heading, box("SearchBox", 220, 42, search, slot=ui.hslot(pad=(3, 0, 7, 0)))], slot=vslot(pad=(3, 9, 3, 2)))
+    search["slot"] = vslot(fill=True)
+    search_rule = ui.rule("SearchRule")
+    search_box = box("SearchBox", 220, 42, vbox("SearchField", [search_rule, search]),
+                     slot=ui.hslot(pad=(3, 0, 7, 0)))
+    toolbar = hbox("Tools", [heading, search_box], slot=vslot(pad=(3, 9, 3, 2)))
     categories = grid("CategoryGrid", len(CATEGORIES), 34, slot=vslot())
     divider = box("CategoryRule", None, 1, child=image("CategoryLine", (0.75, 0.48, 0.20, 0.52)),
                   slot=vslot(pad=(3, 3, 3, 4)))
@@ -659,15 +656,20 @@ def picker_decl():
 
 def picker_members():
     return {"kind": "members", "path": PICKER,
-            "variables": [t("Core", "object", cls(CORE)), t("Page", "int"), t("SlotIdx", "int"), t("Built", "bool"),
+            "variables": [t("PreviewAudio", "object", "/Script/Engine.AudioComponent"),
+                          t("PreviewChoices", "int", array=True), t("Core", "object", cls(CORE)), t("Page", "int"), t("SlotIdx", "int"), t("Built", "bool"),
                           t("PageEntries", "object", cls(ENTRY), array=True),
                           t("SlotEntries", "object", cls(ENTRY), array=True),
                           t("CategoryNames", "string", array=True), t("Categories", "object", cls(ENTRY), array=True), t("Groups", "object", UMG + "GridPanel"),
-                          t("Revision", "int"), t("PageRevisions", "int", array=True), t("ActiveGrid", "int"), t("Category", "int"),
-                          t("Group", "int"), t("Candidates", "int", array=True), t("Matches", "int", array=True), t("Query", "string"), t("BatchEnd", "int"), t("SearchBlob", "string"), t("TEntry", "object", cls(ENTRY)), t("TIndex", "int")],
+                          t("Revision", "int"), t("PageRevisions", "int", array=True), t("PageSelections", "int", array=True),
+                          t("ActiveGrid", "int"), t("Category", "int"), t("FilteredCategory", "int", default="-1"),
+                          t("Group", "int"), t("Candidates", "int", array=True), t("Matches", "int", array=True), t("Query", "string"), t("BatchEnd", "int"), t("SearchBlob", "string"), t("SearchLoaded", "bool"), t("TEntry", "object", cls(ENTRY)), t("TIndex", "int")],
             "functions": [{"name": "Start", "inputs": [t("NewCore", "object", cls(CORE)), t("NewPage", "int"),
                                                         t("NewSlot", "int")]},
-                          {"name": "Build"}, {"name": "Refresh"}, {"name": "Filter"}, {"name": "SearchBatch"}, {"name": "DrawGroups"}, {"name": "AppendGroups"}, {"name": "RefreshGroups"},
+                          {"name": "Preview", "inputs": [t("Cat", "int")]}, {"name": "StopPreview"},
+                          {"name": "Build"}, {"name": "Refresh"}, {"name": "Filter"}, {"name": "SearchBatch"}, {"name": "StopCatalogTimers"},
+                          {"name": "DrawGroups"}, {"name": "QueueGroups"}, {"name": "AppendGroups"}, {"name": "RefreshGroups"},
+                          {"name": "RefreshSelection"}, {"name": "MarkGroup", "inputs": [t("Cat", "int"), t("Selected", "bool")]},
                           {"name": "MakeEntry", "inputs": [t("NewKind", "int"), t("NewIndex", "int"),
                                                            t("Text", "string")]},
                           {"name": "ShowHint", "inputs": [t("Cat", "int")]},
@@ -684,7 +686,7 @@ def g_picker_start():
     g = G()
     focus = g.f(UMG + "Widget:SetKeyboardFocus", target=g.me())
     g.flow("entry", g.put("Core", "@entry.NewCore"), g.put("Page", "@entry.NewPage"),
-           g.put("SlotIdx", "@entry.NewSlot"), core_call(g, "Discover"), g.f("Build"), g.f("Filter"), g.f("Refresh"),
+           g.put("SlotIdx", "@entry.NewSlot"), core_call(g, "Discover"), g.f("Build"), g.f("Refresh"), g.f("Filter"),
            focus)
     return g.data()
 
@@ -704,7 +706,10 @@ def g_picker_make_entry():
 def g_picker_build():
     """Create the permanent page, slot and category rows once per window."""
     g = G()
-    steps = [g.br(g.not_(g.v("Built"))), g.put("Built", "true"), g.f(KARR + ":Array_Resize", TargetArray=g.v("PageRevisions"), Size=str(len(CATEGORIES) + 1)), g.put("CategoryNames", make_strings(g, CATEGORIES))]
+    steps = [g.br(g.not_(g.v("Built"))), g.put("Built", "true"), g.put("Revision", "1"),
+             g.f(KARR + ":Array_Resize", TargetArray=g.v("PageRevisions"), Size=str(len(CATEGORIES) + 1)),
+             g.f(KARR + ":Array_Resize", TargetArray=g.v("PageSelections"), Size=str(len(CATEGORIES) + 1)),
+             g.put("CategoryNames", make_strings(g, CATEGORIES))]
     for p, name in enumerate(catalog.PAGE_NAMES):
         steps += [g.f("MakeEntry", NewKind="0", NewIndex=str(p), Text=name),
                   g.f(KARR + ":Array_Add", TargetArray=g.v("PageEntries"), NewItem=g.v("TEntry")),
@@ -742,7 +747,7 @@ def g_picker_refresh():
     slot = g.k("Add_IntInt", A=base, B=g.v("SlotIdx"))
     look = core_call(g, "SlotCatalog", Index=slot)
     steps += [look, g.put("TIndex", "@%s.Cat" % look)]
-    g.flow(*steps, g.put("Revision", g.k("Add_IntInt", A=g.v("Revision"), B="1")), g.put("Group", g.k("Max", A=g.v("TIndex"), B="0")), g.f("RefreshGroups"))
+    g.flow(*steps, g.put("Group", g.v("TIndex")), g.br(g.valid(g.v("Groups"))), g.f("RefreshSelection"))
     return g.data()
 
 
@@ -750,6 +755,7 @@ REG = "/Script/AssetRegistry."
 REG_HELP = REG + "AssetRegistryHelpers"
 GROUP_BATCH = 24
 GROUP_COLS = 6
+SEARCH_SCAN_BATCH = 16
 
 
 def cat_field(g, field):
@@ -791,8 +797,7 @@ def g_discover():
     path = name("ObjectPath")
     valid = g.br(g.and_(g.rv(KSTR + ":EqualEqual_StrStr", A=name("AssetClass"), B="DialogDataAsset"),
                         g.not_(g.rv(KARR + ":Array_Contains", TargetArray=g.v("CatPaths"), ItemToFind=path))))
-    label = g.rv(KSTR + ":Replace", SourceString=name("AssetName"), From="Shout_", To="")
-    label = g.rv(KSTR + ":Replace", SourceString=label, From="_", To=" ")
+    label = asset_label(g, name("AssetName"))
     g.flow("entry", once, query, each + ".Exec")
     dwarf = g.br(g.not_(g.rv(KSTR + ":Contains", SearchIn=path, Substring="/MissionControl/")))
     g.flow(each + ".LoopBody", valid, dwarf, g.f(KARR + ":Array_Add", TargetArray=g.v("CatPaths"), NewItem=path),
@@ -809,8 +814,15 @@ def g_discover():
         g.flow(hit, add)
         tails = [hit + ".else", add]
     g.flow(members + ".Completed", g.f(KARR + ":Array_Resize", TargetArray=g.v("SearchCache"), Size=g.length(g.v("CatPaths"))),
+           g.f(KARR + ":Array_Resize", TargetArray=g.v("HintCache"), Size=g.length(g.v("CatPaths"))),
+           g.f(KARR + ":Array_Resize", TargetArray=g.v("SearchOffsets"), Size=str(len(CATEGORIES))),
            g.put("Discovered", "true"))
     return g.data()
+
+
+def asset_label(g, name):
+    label = g.rv(KSTR + ":Replace", SourceString=name, From="Shout_", To="")
+    return g.rv(KSTR + ":Replace", SourceString=label, From="_", To=" ")
 
 
 def g_bindings():
@@ -825,6 +837,13 @@ def g_bindings():
     return g.data()
 
 
+def single_line(g, text):
+    value = g.rv(KTXT + ":Conv_TextToString", InText=text)
+    value = g.rv(KSTR + ":Replace", SourceString=value, From="\r\n", To=" ")
+    value = g.rv(KSTR + ":Replace", SourceString=value, From="\r", To=" ")
+    return g.rv(KSTR + ":Replace", SourceString=value, From="\n", To=" ")
+
+
 def g_filter():
     g = G()
     stop = g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="SearchBatch")
@@ -832,7 +851,17 @@ def g_filter():
     switch = g.uid("category")
     g.node(switch, "switchint", n=len(CATEGORIES), start=0)
     g.pins(switch, {"Selection": g.v("Category")})
-    g.flow("entry", stop, g.f(UMG + "ScrollBox:ScrollToStart", target=g.v("Browser")), cat_loop + ".Exec")
+    text = g.rv(UMG + "EditableTextBox:GetText", target=g.v("Search"))
+    query = single_line(g, text)
+    trimmed = g.rv(KSTR + ":Trim", SourceString=g.rv(KSTR + ":TrimTrailing", SourceString=query))
+    same = g.br(g.and_(g.ieq(g.v("FilteredCategory"), g.v("Category")),
+                       g.rv(KSTR + ":EqualEqual_StrStr", A=g.v("Query"), B=trimmed)))
+    g.flow("entry", stop, g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Filter"), same)
+    resumed = g.f("QueueGroups")
+    g.flow(same, resumed)
+    g.flow(same + ".else", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="AppendGroups"),
+           g.put("FilteredCategory", g.v("Category")), g.put("Query", trimmed),
+           g.f(UMG + "ScrollBox:ScrollToStart", target=g.v("Browser")), cat_loop + ".Exec")
     g.flow(cat_loop + ".LoopBody", g.f(cls(ENTRY) + ":SetSelected", target=button, On=g.ieq(ci, g.v("Category"))))
     g.flow(cat_loop + ".Completed", switch + ".execute")
     query = g.v("Query")
@@ -841,7 +870,7 @@ def g_filter():
         g.flow(switch + "." + str(i), g.put("Matches", cat_field(g, "Members%d" % i)), search)
     show = g.f("DrawGroups")
     g.flow(search + ".else", show)
-    # Iterate a snapshot because Matches becomes the filtered result.
+    # Show name and cached subtitle hits immediately.
     candidates = g.put("Candidates", g.v("Matches"))
     each, idx, _ = g.each(g.v("Candidates"))
     label = g.at(cat_field(g, "CatLabels"), idx)
@@ -851,34 +880,57 @@ def g_filter():
     g.flow(search, candidates, g.f(KARR + ":Array_Clear", TargetArray=g.v("Matches")), each + ".Exec")
     g.flow(each + ".LoopBody", g.br(hit), g.f(KARR + ":Array_Add", TargetArray=g.v("Matches"), NewItem=idx))
     g.flow(each + ".Completed", show)
-    needs_index = g.br(g.and_(g.not_(g.rv(KSTR + ":IsEmpty", InString=query)), g.not_(cat_field(g, "Indexed"))))
-    g.flow(show, needs_index, g.f("Say", Message="Searching voice lines...", Good="false"),
-           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="SearchBatch", Time="0.04", bLooping="true"))
+    offset = g.at(cat_field(g, "SearchOffsets"), g.v("Category"))
+    needs_index = g.br(g.and_(g.not_(g.rv(KSTR + ":IsEmpty", InString=query)),
+                              g.has_index(g.v("Candidates"), offset)))
+    g.after([show, resumed], needs_index)
+    g.flow(needs_index, g.f("Say", Message="Searching voice lines...", Good="false"),
+           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="SearchBatch", Time="0.025", bLooping="false"))
     g.flow(needs_index + ".else", g.f("Say", Message=join(g, string(g, g.length(g.v("Matches"))), " groups"), Good="false"))
     return g.data()
 
 
 def g_search_batch():
+    """Scan only the selected category and load at most one dialog per timer callback."""
     g = G()
-    loop, n = loop_range(g, "0", "3")
-    i = cat_field(g, "SearchIndex")
-    valid = g.br(g.has_index(cat_field(g, "CatPaths"), i))
+    loop, _ = loop_range(g, "1", str(SEARCH_SCAN_BATCH))
+    candidates = g.v("Candidates")
+    offsets = cat_field(g, "SearchOffsets")
+    category = g.v("Category")
+    offset = g.at(offsets, category)
+    i = g.at(candidates, offset)
+    ready = g.br(g.and_(g.not_(g.v("SearchLoaded")), g.has_index(candidates, offset)))
     cache = cat_field(g, "SearchCache")
     cached = g.at(cache, i)
     missing = g.br(g.rv(KSTR + ":IsEmpty", InString=cached))
     load, cast, dlg = soft(g, g.at(cat_field(g, "CatPaths"), i), DIALOG)
     lines, entry, _ = g.each(g.v("Entries", DIALOG, dlg))
-    line = g.rv(KTXT + ":Conv_TextToString", InText=g.brk(DIALOGSTRUCT, entry, "Text"))
+    line = single_line(g, g.brk(DIALOGSTRUCT, entry, "Text"))
     save = g.f(KARR + ":Array_Set", TargetArray=cache, Index=i, Item=g.v("SearchBlob"))
-    advance = g.put("SearchIndex", g.k("Add_IntInt", A=i, B="1"), cls(CORE), g.v("Core"))
-    g.flow("entry", loop + ".execute")
-    g.flow(loop + ".LoopBody", valid, missing, g.put("SearchBlob", join(g, " ", g.at(cat_field(g, "CatLabels"), i))), load)
+    advance = g.f(KARR + ":Array_Set", TargetArray=offsets, Index=category,
+                  Item=g.k("Add_IntInt", A=offset, B="1"))
+    g.flow("entry", g.put("SearchLoaded", "false"), loop + ".execute")
+    g.flow(loop + ".LoopBody", ready, missing, g.put("SearchLoaded", "true"), g.put("SearchBlob", " "), load)
     g.flow(cast, lines + ".Exec")
-    g.flow(lines + ".LoopBody", g.br(g.brk(DIALOGSTRUCT, entry, "Enabled")), g.put("SearchBlob", join(g, g.v("SearchBlob"), " ", line)))
+    g.flow(lines + ".LoopBody", g.br(g.brk(DIALOGSTRUCT, entry, "Enabled")),
+           g.put("SearchBlob", join(g, g.v("SearchBlob"), "\n", line)))
     g.after([lines + ".Completed", cast + ".CastFailed"], save)
-    g.after([save, missing + ".else"], advance)
-    done = g.br(g.not_(g.has_index(cat_field(g, "CatPaths"), i)))
-    g.flow(loop + ".Completed", done, g.put("Indexed", "true", cls(CORE), g.v("Core")), g.f("Filter"))
+    hit = g.br(g.rv(KSTR + ":Contains", SearchIn=g.v("SearchBlob"), Substring=g.v("Query")))
+    add = g.f(KARR + ":Array_AddUnique", TargetArray=g.v("Matches"), NewItem=i)
+    queue = g.f("QueueGroups")
+    g.flow(save, hit, add, queue)
+    g.after([queue, hit + ".else", missing + ".else"], advance)
+    done = g.br(g.not_(g.has_index(candidates, offset)))
+    g.flow(loop + ".Completed", done, g.f("Say", Message=join(g, string(g, g.length(g.v("Matches"))), " groups"), Good="false"))
+    g.flow(done + ".else", g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="SearchBatch",
+                              Time="0.025", bLooping="false"))
+    return g.data()
+
+
+def g_stop_catalog_timers():
+    g = G()
+    g.flow("entry", *(g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName=name)
+                     for name in ("AppendGroups", "SearchBatch", "Filter")))
     return g.data()
 
 
@@ -901,10 +953,20 @@ def g_draw_groups():
     refresh = g.f("RefreshGroups")
     g.flow(dirty, refresh)
     pending = g.br(g.igt(g.length(g.v("Matches")), g.rv(UMG + "PanelWidget:GetChildrenCount", target=panel)))
-    g.after([refresh, dirty + ".else"], pending)
-    g.flow(pending, g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="AppendGroups", Time="0.025", bLooping="true"),
-           g.f("AppendGroups"))
-    g.flow(pending + ".else", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="AppendGroups"))
+    select = g.f("RefreshSelection")
+    g.flow(dirty + ".else", select)
+    g.after([refresh, select], pending)
+    g.flow(pending, g.f("AppendGroups"))
+    return g.data()
+
+
+def g_queue_groups():
+    g = G()
+    count = g.rv(UMG + "PanelWidget:GetChildrenCount", target=g.v("Groups"))
+    pending = g.br(g.igt(g.length(g.v("Matches")), count))
+    active = g.rv(KSL + ":K2_IsTimerActive", Object=g.me(), FunctionName="AppendGroups")
+    g.flow("entry", pending, g.br(g.not_(active)),
+           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="AppendGroups", Time="0.025", bLooping="false"))
     return g.data()
 
 
@@ -916,8 +978,8 @@ def g_append_groups():
     end = g.k("Min", A=g.k("Add_IntInt", A=count, B=str(GROUP_BATCH - 1)), B=g.k("Subtract_IntInt", A=total, B="1"))
     loop, pos = loop_range(g, count, g.v("BatchEnd"))
     g.flow("entry", g.put("BatchEnd", end), loop + ".execute")
-    done = g.br(g.k("GreaterEqual_IntInt", A=count, B=total))
-    g.flow(loop + ".Completed", done, g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="AppendGroups"))
+    g.flow(loop + ".Completed", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="AppendGroups"),
+           g.f("QueueGroups"))
     row = g.k("Divide_IntInt", A=pos, B=str(GROUP_COLS))
     col = g.k("Percent_IntInt", A=pos, B=str(GROUP_COLS))
     i = g.at(g.v("Matches"), pos)
@@ -940,10 +1002,35 @@ def g_refresh_groups():
     loop, pos = loop_range(g, "0", g.k("Subtract_IntInt", A=count, B="1"))
     cast, button = g.cast_to(cls(ENTRY), g.rv(UMG + "PanelWidget:GetChildAt", target=panel, Index=pos))
     i = g.v("Index", cls(ENTRY), button)
-    g.flow("entry", g.f(KARR + ":Array_Set", TargetArray=g.v("PageRevisions"), Index=g.v("ActiveGrid"), Item=g.v("Revision")), loop + ".execute")
+    g.flow("entry", g.f(KARR + ":Array_Set", TargetArray=g.v("PageRevisions"), Index=g.v("ActiveGrid"), Item=g.v("Revision")),
+           g.f(KARR + ":Array_Set", TargetArray=g.v("PageSelections"), Index=g.v("ActiveGrid"), Item=g.v("Group")),
+           loop + ".execute")
     g.flow(loop + ".LoopBody", cast, core_call(g, "Bindings", Cat=i),
            g.f(cls(ENTRY) + ":SetBinding", target=button, Value=cat_field(g, "Badge")),
            g.f(cls(ENTRY) + ":SetSelected", target=button, On=g.ieq(i, g.v("Group"))))
+    return g.data()
+
+
+def g_refresh_selection():
+    g = G()
+    selections = g.v("PageSelections")
+    page = g.v("ActiveGrid")
+    previous = g.at(selections, page)
+    current = g.v("Group")
+    g.flow("entry", g.br(g.ine(previous, current)), g.f("MarkGroup", Cat=previous, Selected="false"),
+           g.f("MarkGroup", Cat=current, Selected="true"),
+           g.f(KARR + ":Array_Set", TargetArray=selections, Index=page, Item=current))
+    return g.data()
+
+
+def g_mark_group():
+    g = G()
+    position = g.rv(KARR + ":Array_Find", TargetArray=g.v("Matches"), ItemToFind="@entry.Cat")
+    panel = g.v("Groups")
+    count = g.rv(UMG + "PanelWidget:GetChildrenCount", target=panel)
+    valid = g.br(g.and_(g.igt(position, "-1"), g.k("Less_IntInt", A=position, B=count)))
+    cast, button = g.cast_to(cls(ENTRY), g.rv(UMG + "PanelWidget:GetChildAt", target=panel, Index=position))
+    g.flow("entry", valid, cast, g.f(cls(ENTRY) + ":SetSelected", target=button, On="@entry.Selected"))
     return g.data()
 
 
@@ -955,26 +1042,71 @@ def g_picker_clicked():
     g.pins(sw, {"Selection": "@entry.NewKind"})
     g.flow("entry", sw + ".execute")
     for kind, field in [(0, "Page"), (1, "SlotIdx")]:
-        g.flow(sw + "." + str(kind), g.put(field, idx), g.f("Refresh"))
+        g.flow(sw + "." + str(kind), g.br(g.ine(g.v(field), idx)), g.put(field, idx), g.f("Refresh"))
     slot = g.k("Add_IntInt", A=g.k("Multiply_IntInt", A=g.v("Page"), B=str(N)), B=g.v("SlotIdx"))
-    g.flow(sw + ".2", core_call(g, "Assign", Slot=slot, Cat=idx), g.f("Refresh"))
-    g.flow(sw + ".4", core_call(g, "Say", Path=g.at(cat_field(g, "CatPaths"), idx), LocalOnly="true"))
+    g.flow(sw + ".2", g.br(g.ine(g.v("Group"), idx)), core_call(g, "Assign", Slot=slot, Cat=idx),
+           g.put("Revision", g.k("Add_IntInt", A=g.v("Revision"), B="1")), g.f("Refresh"), g.f("RefreshGroups"))
+    g.flow(sw + ".4", g.f("Preview", Cat=idx))
     g.flow(sw + ".8", g.br(g.ine(g.v("Category"), idx)), g.put("Category", idx), g.f("Filter"))
     return g.data()
 
 
 # Catalog browsing and voice selection graphs.
+def g_stop_preview():
+    g = G()
+    component = g.v("PreviewAudio")
+    active = g.br(g.valid(component))
+    clear = g.put("PreviewAudio")
+    g.flow("entry", active, g.f("/Script/Engine.AudioComponent:Stop", target=component), clear)
+    g.flow(active + ".else", clear)
+    return g.data()
+
+
+def g_preview():
+    g = G()
+    choices = g.v("PreviewChoices")
+    load, cast, dialog = soft(g, g.at(cat_field(g, "CatPaths"), "@entry.Cat"), DIALOG)
+    entries = g.v("Entries", DIALOG, dialog)
+    each, entry, index = g.each(entries)
+    def clip(item):
+        return g.brk(DIALOGSTRUCT, item, "audio")
+    path = g.rv(KSL + ":Conv_SoftObjectReferenceToString", SoftObjectReference=clip(entry))
+    audible = g.and_(g.brk(DIALOGSTRUCT, entry, "Enabled"), g.not_(g.rv(KSTR + ":IsEmpty", InString=path)))
+    g.flow("entry", g.f("StopPreview"), g.f(KARR + ":Array_Clear", TargetArray=choices), load)
+    g.flow(cast, each + ".Exec")
+    g.flow(each + ".LoopBody", g.br(audible), g.f(KARR + ":Array_Add", TargetArray=choices, NewItem=index))
+    available = g.br(g.igt(g.length(choices), "0"))
+    pick = g.k("RandomInteger", Max=g.length(choices))
+    sound = g.f(KSL + ":LoadAsset_Blocking", Asset=clip(g.at(entries, g.at(choices, pick))))
+    as_sound, cue = g.cast_to(SOUND, "@" + sound + ".ReturnValue")
+    play = g.f(GS + ":SpawnSound2D", Sound=cue, VolumeMultiplier="1", PitchMultiplier="1", bAutoDestroy="true")
+    g.flow(each + ".Completed", available, sound, as_sound, play, g.put("PreviewAudio", "@" + play + ".ReturnValue"))
+    missing = g.f("Say", Message="No playable audio for this shout.", Good="false")
+    g.after([available + ".else", cast + ".CastFailed", as_sound + ".CastFailed"], missing)
+    return g.data()
+
+
 def g_show_hint():
     g = G()
-    load, cast, dialog = soft(g, g.at(cat_field(g, "CatPaths"), "@entry.Cat"), DIALOG)
+    cat = "@entry.Cat"
+    cache = cat_field(g, "HintCache")
+    hint = g.at(cache, cat)
+    missing = g.br(g.rv(KSTR + ":IsEmpty", InString=hint))
+    load, cast, dialog = soft(g, g.at(cat_field(g, "CatPaths"), cat), DIALOG)
     entries = g.v("Entries", DIALOG, dialog)
     first = g.brk(DIALOGSTRUCT, g.at(entries, "0"), "Text")
     line = g.rv(KTXT + ":Conv_TextToString", InText=first)
     short = g.rv(KSTR + ":Left", SourceString=line, Count="72")
     suffix = select_string(g, g.igt(g.rv(KSTR + ":Len", S=line), "72"), "...", "")
-    g.flow("entry", load)
-    g.flow(cast, g.br(g.has_index(entries, "0")), g.f("Say", Good="false",
-           Message=join(g, short, suffix, "    /    ", string(g, g.length(entries)), " voice lines")))
+    available = g.br(g.has_index(entries, "0"))
+    summary = join(g, short, suffix, "    /    ", string(g, g.length(entries)), " voice lines")
+    save = g.f(KARR + ":Array_Set", TargetArray=cache, Index=cat, Item=summary)
+    save_empty = g.f(KARR + ":Array_Set", TargetArray=cache, Index=cat, Item="No voice lines.")
+    show = g.f("Say", Good="false", Message=hint)
+    g.flow("entry", g.br(g.has_index(cache, cat)), missing, load)
+    g.flow(cast, available, save)
+    g.after([available + ".else", cast + ".CastFailed"], save_empty)
+    g.after([missing + ".else", save, save_empty], show)
     return g.data()
 
 
@@ -992,12 +1124,17 @@ def g_picker_events():
     g.flow("close", g.f(WINDOWWIDGET + ":CloseThisWindow"))
     g.node("reset", "boundevent", widget="ResetBtn", name="OnClicked")
     ok = g.br(g.valid(g.v("Core")))
-    g.flow("reset", ok, core_call(g, "ResetPage", Page=g.v("Page")), g.f("Refresh"),
+    g.flow("reset", ok, core_call(g, "ResetPage", Page=g.v("Page")),
+           g.put("Revision", g.k("Add_IntInt", A=g.v("Revision"), B="1")), g.f("Refresh"), g.f("RefreshGroups"),
            g.f("Say", Message="The page has its default shouts again.", Good="true"))
     g.node("query", "boundevent", widget="Search", name="OnTextChanged")
-    g.flow("query", g.br(g.valid(g.v("Core"))), g.put("Query", g.rv(KTXT + ":Conv_TextToString", InText="@query.Text")), g.f("Filter"))
+    g.flow("query", g.br(g.valid(g.v("Core"))),
+           g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="SearchBatch"),
+           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Filter", Time="0.18", bLooping="false"))
+    g.node("closed", "event", name="OnClosed", **{"class": WINDOWWIDGET})
+    g.flow("closed", g.f("StopPreview"), g.f("StopCatalogTimers"))
     g.node("destroy", "event", name="Destruct", **{"class": USERWIDGET})
-    g.flow("destroy", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="AppendGroups"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="SearchBatch"))
+    g.flow("destroy", g.f("StopPreview"), g.f("StopCatalogTimers"))
     ui.press_feedback(g, "ResetBtn")
     return g.data()
 
@@ -1006,7 +1143,10 @@ def picker_graphs():
     return {"kind": "graphs", "path": PICKER,
             "graphs": wired({"Start": g_picker_start(), "MakeEntry": g_picker_make_entry(),
                                "Build": g_picker_build(), "Refresh": g_picker_refresh(),
-                               "Clicked": g_picker_clicked(), "ShowHint": g_show_hint(), "Filter": g_filter(), "SearchBatch": g_search_batch(), "DrawGroups": g_draw_groups(), "AppendGroups": g_append_groups(), "RefreshGroups": g_refresh_groups(),
+                               "Clicked": g_picker_clicked(), "ShowHint": g_show_hint(), "Preview": g_preview(), "StopPreview": g_stop_preview(),
+                               "Filter": g_filter(), "SearchBatch": g_search_batch(), "StopCatalogTimers": g_stop_catalog_timers(),
+                               "DrawGroups": g_draw_groups(), "QueueGroups": g_queue_groups(), "AppendGroups": g_append_groups(), "RefreshGroups": g_refresh_groups(),
+                               "RefreshSelection": g_refresh_selection(), "MarkGroup": g_mark_group(),
                                "Say": g_picker_say(), "EventGraph": g_picker_events()})}
 
 
@@ -1020,7 +1160,7 @@ KEY_ACTIONS = [("MouseScrollUp", "Turn", {"Dir": "-1"}), ("MouseScrollDown", "Tu
 
 
 def keys_decl():
-    return {"kind": "blueprint", "path": KEYS, "parent": ACTOR}
+    return {"kind": "blueprint", "path": KEYS, "parent": ACTOR, "class_defaults": {"InputPriority": "100"}}
 
 
 def keys_members():
@@ -1029,40 +1169,75 @@ def keys_members():
 
 def keys_graphs():
     g = G()
+    wheel = g.v("Wheel", cls(CORE), g.v("Core"))
+    for axis in ("MouseX", "MouseY"):
+        g.node(axis, "inputaxiskey", key=axis, consume=True)
+        g.flow(axis + ".then", g.put(axis, g.fadd(g.v(axis, cls(WHEEL), wheel), "@" + axis + ".AxisValue"), cls(WHEEL), wheel))
     for n, (key, fn, pins) in enumerate(KEY_ACTIONS):
         k = "key%d" % n
         g.node(k, "inputkey", key=key, consume=True)
         ok = g.br(g.valid(g.v("Core")))
         g.flow(k + ".Pressed", ok, g.f(cls(CORE) + ":" + fn, target=g.v("Core"), **pins))
+    # Release on the component that consumes the wheel's shortcuts. A raw release also
+    # works after a modifier is up or the player's binding has changed since the press.
+    g.node("shout", "inputaction", action=SHOUT_ACTION, consume=False)
+    g.node("key", "inputkey", key="AnyKey", consume=False)
+    core = g.v("Core")
+    for event in ("shout", "key"):
+        g.flow(event + ".Released", g.br(g.valid(core)),
+               g.f(cls(CORE) + ":Release", target=core, ReleasedKey="@" + event + ".Key"))
     return {"kind": "graphs", "path": KEYS, "graphs": wired({"EventGraph": g.data()})}
 
 
 # ============================================================================= SW_Mod (core)
 
+VOICE_LIMIT = "/Script/Engine.SoundConcurrency"
+SET_LIB = "/Script/Engine.BlueprintSetLibrary:"
+
+
 def core_members():
     return [
+        t("VoiceLimit", "object", VOICE_LIMIT), t("LimitedGroupPaths", "string", array=True),
+        t("LimitedSoundPaths", "string", array=True),
+        t("LimitedSounds", "object", SOUND, array=True), t("Overrides", "object", SOUND, array=True),
         t("ModVersion", "string", default=MOD.full_version), t("InMission", "bool", default="true"),
         t("Wheel", "object", cls(WHEEL)), t("PickerWindow", "object", cls(PICKER)), t("Keys", "object", cls(KEYS)), t("Ctrl", "object", PC),
-        t("WheelKey", "struct", KEY), t("KeyFound", "bool"), t("KeyDown", "bool"), t("IsOpen", "bool"),
+        t("WheelKey", "struct", KEY), t("IsOpen", "bool"),
         t("LookBlocked", "bool"), t("Page", "int"),
         t("CatPaths", "string", array=True), t("CatLabels", "string", array=True),
         t("PageNames", "string", array=True), t("Defaults", "string", array=True), t("TIdx", "int"),
-        t("TLabels", "string", array=True), t("Discovered", "bool"), t("SearchIndex", "int"),
-        *(t("Members%d" % i, "int", array=True) for i in range(len(CATEGORIES))), t("Badge", "string"), t("Indexed", "bool"), t("SearchCache", "string", array=True),
+        t("TLabels", "string", array=True), t("TSlotLabel", "string"), t("Discovered", "bool"), t("SearchOffsets", "int", array=True),
+        *(t("Members%d" % i, "int", array=True) for i in range(len(CATEGORIES))), t("Badge", "string"),
+        t("SearchCache", "string", array=True), t("HintCache", "string", array=True),
     ]
+
+
+# Snapshot these values as function arguments before touching the shared game objects.
+MANUAL_SHOUT_SETTINGS = (
+    (DIALOG, "Dialog", "ShoutChance", "1"),
+    (DIALOG, "Dialog", "ShoutDelay", "0"),
+    (DIALOG, "Dialog", "ShoutCoolDown", "0"),
+    (COMMS, "Comms", "MinShoutDelay", "0"),
+)
 
 
 def core_functions():
     return [
-        {"name": "Bindings", "inputs": [t("Cat", "int")]}, {"name": "Discover"}, {"name": "ApplySettings"}, {"name": "BuildCatalog"}, {"name": "FixSlots"}, {"name": "ResolveKey"},
-        {"name": "Hook"}, {"name": "Watch"}, {"name": "Press"}, {"name": "Release"}, {"name": "TryOpen"}, {"name": "OpenWheel"},
+        {"name": "Bindings", "inputs": [t("Cat", "int")]}, {"name": "Discover"}, {"name": "ApplySettings"}, {"name": "BuildCatalog"}, {"name": "FixSlots"},
+        {"name": "Hook"}, {"name": "Watch"}, {"name": "Press", "inputs": [t("PressedKey", "struct", KEY)]},
+        {"name": "Release", "inputs": [t("ReleasedKey", "struct", KEY)]}, {"name": "TryOpen"}, {"name": "OpenWheel"},
         {"name": "CloseWheel", "inputs": [t("Said", "bool")]},
         {"name": "ShowPage", "inputs": [t("Dir", "int")]},
         {"name": "Turn", "inputs": [t("Dir", "int")]},
         {"name": "Quick", "inputs": [t("Slot", "int")]},
         {"name": "Commit"}, {"name": "Click"}, {"name": "Edit"},
         {"name": "Look", "inputs": [t("Block", "bool")]},
-        {"name": "Say", "inputs": [t("Path", "string"), t("LocalOnly", "bool")]},
+        {"name": "Say", "inputs": [t("Path", "string")]},
+        {"name": "LimitGroup", "inputs": [t("Dialog", "object", DIALOG), t("Path", "string")]},
+        {"name": "ReleaseVoiceLimits"},
+        {"name": "SendManualShout", "inputs": [t("Dialog", "object", DIALOG), t("Comms", "object", COMMS),
+                                               t("Path", "string")]
+         + [t("Old" + field, "float") for _, _, field, _ in MANUAL_SHOUT_SETTINGS]},
         {"name": "Assign", "inputs": [t("Slot", "int"), t("Cat", "int")]},
         {"name": "ResetPage", "inputs": [t("Page", "int")]},
         {"name": "SlotLabel", "inputs": [t("Index", "int")], "outputs": [t("Label", "string")]},
@@ -1097,26 +1272,16 @@ def g_build_catalog():
 
 
 def g_fix_slots():
-    """A new or older save has not exactly 32 slots: the default wheel (nothing to keep before 0.1.0)."""
+    """Keep saved assignments and fill empty or missing slots from the default pages."""
     g = G()
     ok = g.br(g.valid(g.v("Settings")))
-    bad = g.br(g.ine(g.length(slots(g)), str(PAGES * N)))
-    g.flow("entry", ok, bad, g.put("Shouts", g.v("Defaults"), SETTINGS_CLS, g.v("Settings")))
-    return g.data()
-
-
-def g_resolve_key():
-    """WheelKey: the first keyboard or mouse key of the game's Shout action (the player's binding), else X."""
-    g = G()
-    start = [g.put("WheelKey", "X"), g.put("KeyFound", "false")]
-    maps = g.uid("call")
-    g.call(maps, INPUTSETTINGS + ":GetActionMappingByName", target=g.rv(INPUTSETTINGS + ":GetInputSettings"),
-           InActionName=SHOUT_ACTION)
-    each, m, _ = g.each("@%s.OutMappings" % maps)
-    key = g.brk(MAPPING, m, "Key")
-    use = g.br(g.and_(g.not_(g.v("KeyFound")), g.not_(g.rv(KINPUT + ":Key_IsGamepadKey", Key=key))))
-    g.flow("entry", *start, each + ".Exec")
-    g.flow(each + ".LoopBody", use, g.put("WheelKey", key), g.put("KeyFound", "true"))
+    saved = slots(g)
+    size = PAGES * N
+    loop, i = loop_range(g, "0", str(size - 1))
+    empty = g.br(g.rv(KSTR + ":IsEmpty", InString=g.at(saved, i)))
+    g.flow("entry", ok, g.f(KARR + ":Array_Resize", TargetArray=saved, Size=str(size)), loop + ".execute")
+    g.flow(loop + ".LoopBody", empty, g.f(KARR + ":Array_Set", TargetArray=saved, Index=i,
+                                         Item=g.at(g.v("Defaults"), i)))
     return g.data()
 
 
@@ -1143,15 +1308,17 @@ def g_press():
     on = g.br(g.and_(g.and_(g.valid(g.v("Settings")), setting(g, "Enabled")), g.not_(g.v("IsOpen"))))
     timer = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="TryOpen",
                 Time=g.fmax(setting(g, "HoldTime"), "0.05"), bLooping="false")
-    g.flow("entry", g.put("KeyDown", "true"), on, timer)
+    g.flow("entry", on, g.put("WheelKey", "@entry.PressedKey"), timer)
     return g.data()
 
 
 def g_release():
     g = G()
-    open_ = g.br(g.v("IsOpen"))
-    g.flow("entry", g.put("KeyDown", "false"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="TryOpen"),
-           open_, g.f("Commit"))
+    same = g.rv(KINPUT + ":EqualEqual_KeyKey", A="@entry.ReleasedKey", B=g.v("WheelKey"))
+    open_ = g.br(g.and_(g.v("IsOpen"), same))
+    no_window = g.br(g.not_(g.valid(g.rv(GFL + ":GetTopWindow"))))
+    g.flow("entry", open_, no_window, g.f("Commit"))
+    g.flow(no_window + ".else", g.f("CloseWheel", Said="false"))
     return g.data()
 
 
@@ -1161,7 +1328,7 @@ def g_try_open():
     held = g.rv(PC + ":IsInputKeyDown", target=g.v("Ctrl"), Key=g.v("WheelKey"))
     dwarf = g.valid(g.rv(GFL + ":GetLocalPlayerCharacter"))
     no_window = g.not_(g.valid(g.rv(GFL + ":GetTopWindow")))
-    ok = g.br(g.and_(g.and_(g.v("KeyDown"), g.valid(g.v("Ctrl"))), g.and_(g.and_(held, dwarf), no_window)))
+    ok = g.br(g.and_(g.valid(g.v("Ctrl")), g.and_(g.and_(held, dwarf), no_window)))
     g.flow("entry", ok, g.f("OpenWheel"))
     return g.data()
 
@@ -1191,7 +1358,7 @@ def g_watch():
     held = g.rv(PC + ":IsInputKeyDown", target=g.v("Ctrl"), Key=g.v("WheelKey"))
     window = g.valid(g.rv(GFL + ":GetTopWindow"))
     lost = g.br(g.and_(g.v("IsOpen"), g.or_(g.not_(g.and_(g.valid(g.v("Ctrl")), held)), window)))
-    g.flow("entry", lost, g.put("KeyDown", "false"), g.f("CloseWheel", Said="false"))
+    g.flow("entry", lost, g.f("CloseWheel", Said="false"))
     return g.data()
 
 
@@ -1254,7 +1421,7 @@ def g_commit():
     hover = g.v("Hover", cls(WHEEL), g.v("Wheel"))
     picked = g.br(g.igt(hover, "-1"))
     slot = g.k("Add_IntInt", A=g.k("Multiply_IntInt", A=g.v("Page"), B=str(N)), B=hover)
-    say = g.f("Say", Path=g.at(slots(g), slot), LocalOnly="false")
+    say = g.f("Say", Path=g.at(slots(g), slot))
     close_said = g.f("CloseWheel", Said="true")
     close_none = g.f("CloseWheel", Said="false")
     g.flow("entry", ok, picked, say, close_said)
@@ -1303,8 +1470,7 @@ def g_open_picker():
 
 
 def g_say():
-    """The dwarf says a shout: to everyone (ShoutCustom: the game sends it to the server, which plays it on every
-    client), or to this player alone (the editor's preview)."""
+    """Send the vanilla team shout using its original dialog asset."""
     g = G()
     dwarf = g.rv(GFL + ":GetLocalPlayerCharacter")
     has = g.br(g.and_(g.valid(dwarf), g.not_(g.rv(KSTR + ":IsEmpty", InString="@entry.Path"))))
@@ -1314,9 +1480,74 @@ def g_say():
     cast, dlg = g.cast_to(DIALOG, "@%s.ReturnValue" % load)
     comms = g.rv(PLAYERCHAR + ":GetCommunicationComponent", target=g.rv(GFL + ":GetLocalPlayerCharacter"))
     has_comms = g.br(g.valid(comms))
-    local = g.br("@entry.LocalOnly")
-    g.flow("entry", has, load, cast, has_comms, local, g.f(COMMS + ":ShoutCustomLocalOnly", target=comms, NewShout=dlg))
-    g.flow(local + ".else", g.f(COMMS + ":ShoutCustom", target=comms, NewShout=dlg))
+    objects = {"Dialog": dlg, "Comms": comms}
+    original = {"Old" + field: g.v(field, owner, objects[target])
+                for owner, target, field, _ in MANUAL_SHOUT_SETTINGS}
+    g.flow("entry", has, load, cast, has_comms, g.f("SendManualShout", Path="@entry.Path", **objects, **original))
+    return g.data()
+
+
+def g_limit_group():
+    # The server chooses the entry. Any cue it can return must join the same mixer group.
+    g = G()
+    dialog = "@entry.Dialog"
+    group_path = "@entry.Path"
+    groups, paths, sounds, overrides = (g.v(k) for k in ("LimitedGroupPaths", "LimitedSoundPaths", "LimitedSounds", "Overrides"))
+
+    def remember(array, item):
+        return g.f(KARR + ":Array_Add", TargetArray=array, NewItem=item)
+
+    def unseen(array, item):
+        return g.not_(g.rv(KARR + ":Array_Contains", TargetArray=array, ItemToFind=item))
+
+    timer = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="ReleaseVoiceLimits", Time="8", bLooping="false")
+    needed = g.br(unseen(groups, group_path))
+    ready = g.br(g.valid(g.v("VoiceLimit")))
+    load, cast, limit = soft(g, ART + "SW_WheelVoiceLimit.SW_WheelVoiceLimit", VOICE_LIMIT)
+    keep = remember(groups, group_path)
+    g.flow("entry", timer, needed, ready, keep)
+    g.flow(ready + ".else", load)
+    g.flow(cast, g.put("VoiceLimit", limit), keep)
+    each, entry, _ = g.each(g.v("Entries", DIALOG, dialog))
+    ref = g.brk(DIALOGSTRUCT, entry, "audio")
+    cue_path = g.rv(KSL + ":Conv_SoftObjectReferenceToString", SoftObjectReference=ref)
+    has_path = g.not_(g.rv(KSTR + ":IsEmpty", InString=cue_path))
+    candidate = g.and_(g.brk(DIALOGSTRUCT, entry, "Enabled"), g.and_(has_path, unseen(paths, cue_path)))
+    audio = g.f(KSL + ":LoadAsset_Blocking", Asset=ref)
+    as_sound, cue = g.cast_to(SOUND, "@" + audio + ".ReturnValue")
+    fresh = g.br(unseen(sounds, cue))
+    override = g.br(g.v("bOverrideConcurrency", SOUND, cue))
+    add = g.f(SET_LIB + "Set_Add", TargetSet=g.v("ConcurrencySet", SOUND, cue), NewItem=g.v("VoiceLimit"))
+    g.flow(keep, each + ".Exec")
+    g.flow(each + ".LoopBody", g.br(candidate), audio, as_sound, remember(paths, cue_path), fresh,
+           remember(sounds, cue), override, remember(overrides, cue),
+           g.put("bOverrideConcurrency", "false", SOUND, cue), add)
+    g.flow(override + ".else", add)
+    return g.data()
+
+
+def g_release_voice_limits():
+    g = G()
+    each, cue, _ = g.each(g.v("LimitedSounds"))
+    overrides, original, _ = g.each(g.v("Overrides"))
+    g.flow("entry", each + ".Exec")
+    g.flow(each + ".LoopBody", g.f(SET_LIB + "Set_Remove", TargetSet=g.v("ConcurrencySet", SOUND, cue), Item=g.v("VoiceLimit")))
+    g.flow(each + ".Completed", overrides + ".Exec")
+    g.flow(overrides + ".LoopBody", g.put("bOverrideConcurrency", "true", SOUND, original))
+    g.flow(overrides + ".Completed", *(g.f(KARR + ":Array_Clear", TargetArray=g.v(k))
+                                       for k in ("LimitedGroupPaths", "LimitedSoundPaths", "LimitedSounds", "Overrides")))
+    return g.data()
+
+
+def g_send_manual_shout():
+    g = G()
+    apply = []
+    restore = []
+    for owner, target, field, value in MANUAL_SHOUT_SETTINGS:
+        apply.append(g.put(field, value, owner, "@entry." + target))
+        restore.append(g.put(field, "@entry.Old" + field, owner, "@entry." + target))
+    send = g.f(COMMS + ":ShoutCustom", target="@entry.Comms", NewShout="@entry.Dialog")
+    g.flow("entry", g.f("LimitGroup", Dialog="@entry.Dialog", Path="@entry.Path"), *apply, send, *restore)
     return g.data()
 
 
@@ -1358,16 +1589,21 @@ def g_slot_catalog():
 
 
 def g_slot_label():
-    """The label of slot Index: the catalog's, or "-" for an unknown asset."""
+    """Keep saved shouts readable before the editor discovers the full catalog."""
     g = G()
     look = g.f("SlotCatalog", Index="@entry.Index")
     idx = "@%s.Cat" % look
-    known = g.k("Greater_IntInt", A=idx, B="-1")
-    sel = g.uid("sel")
-    g.node(sel, "select", index="bool", type={"type": "string"})
-    g.pins(sel, {"Index": known, "Option 0": "-", "Option 1": g.at(g.v("CatLabels"), g.k("Max", A=idx, B="0"))})
-    g.flow("entry", look, "result")
-    g.link(sel + ".ReturnValue", "result.Label")
+    known = g.igt(idx, "-1")
+    valid = g.br(g.valid(g.v("Settings")))
+    present = g.br(g.has_index(slots(g), "@entry.Index"))
+    path = g.at(slots(g), "@entry.Index")
+    suffix = g.rv(KSTR + ":FindSubstring", SearchIn=path, Substring=".", bSearchFromEnd="true")
+    name = g.rv(KSTR + ":RightChop", SourceString=path, Count=g.k("Add_IntInt", A=suffix, B="1"))
+    fallback = select_string(g, g.rv(KSTR + ":IsEmpty", InString=path), "-", asset_label(g, name))
+    label = select_string(g, known, g.at(g.v("CatLabels"), g.k("Max", A=idx, B="0")), fallback)
+    g.flow("entry", g.put("TSlotLabel", "-"), valid, present, look, g.put("TSlotLabel", label), "result")
+    g.after([valid + ".else", present + ".else"], "result")
+    g.link(unref(g.v("TSlotLabel")), "result.Label")
     return g.data()
 
 
@@ -1379,30 +1615,41 @@ def g_apply():
 
 
 def core_events():
-    """BeginPlay: settings, catalog, the Shout binding, Mod Hub, then the controller (Hook, until it exists).
-    AnyKey: the Shout key's press and release (not consumed: the game's shout still happens on a short press).
-    EndPlay: give the camera back and remove the wheel."""
+    """BeginPlay: settings, catalog, Mod Hub, then the controller (Hook, until it exists).
+    The Shout press also reaches the game.
+    EndPlay: restore camera input and dispose of the input actor and widgets."""
     g = G()
     g.node("begin", "event", name="ReceiveBeginPlay", **{"class": ACTOR})
     hook = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Hook", Time=num(HOOK_EVERY), bLooping="true")
     g.flow("begin", g.f("LoadSettings"), g.f("BuildCatalog"),
-           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Discover", Time="1.0", bLooping="false"), g.f("FixSlots"), g.f("ResolveKey"),
+           g.f("FixSlots"),
            g.f("SpawnHub"), hook, g.f("Hook"))
 
-    g.node("key", "inputkey", key="AnyKey", consume=False)
-    is_ours = g.rv(KINPUT + ":EqualEqual_KeyKey", A="@key.Key", B=g.v("WheelKey"))
-    down = g.br(is_ours)
-    g.flow("key.Pressed", down, g.f("Press"))
-    is_ours2 = g.rv(KINPUT + ":EqualEqual_KeyKey", A="@key.Key", B=g.v("WheelKey"))
-    up = g.br(is_ours2)
-    g.flow("key.Released", up, g.f("Release"))
+    g.node("shout", "inputaction", action=SHOUT_ACTION, consume=False)
+    g.flow("shout.Pressed", g.f("Press", PressedKey="@shout.Key"))
 
     g.node("end", "event", name="ReceiveEndPlay", **{"class": ACTOR})
-    has = g.br(g.valid(g.v("Wheel")))
-    g.flow("end", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Hook"),
+    keys, picker, wheel = (g.v(name) for name in ("Keys", "PickerWindow", "Wheel"))
+    has_keys = g.br(g.valid(keys))
+    destroy_keys = g.f(ACTOR + ":K2_DestroyActor", target=keys)
+    has_picker = g.br(g.valid(picker))
+    wm = g.rv(GFL + ":GetWindowManager")
+    has_manager = g.br(g.valid(wm))
+    open_picker = g.br(g.rv(WINDOWMANAGER + ":IsWindowOpen", target=wm, Window=picker))
+    close_picker = g.f(WINDOWWIDGET + ":CloseThisWindow", target=picker)
+    clear_picker = g.put("PickerWindow")
+    has_wheel = g.br(g.valid(wheel))
+    g.flow("end", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="ReleaseVoiceLimits"),
+           g.f("ReleaseVoiceLimits"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Hook"),
            g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="TryOpen"),
-           g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Watch"), g.f("Look", Block="false"), has,
-           g.f(WIDGET + "RemoveFromParent", target=g.v("Wheel")))
+           g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Watch"), g.f("Look", Block="false"),
+           has_keys, destroy_keys)
+    g.after([destroy_keys, has_keys + ".else"], has_picker)
+    g.flow(has_picker, g.f(cls(PICKER) + ":StopPreview", target=picker),
+           g.f(cls(PICKER) + ":StopCatalogTimers", target=picker), g.put("Core", None, cls(PICKER), picker),
+           has_manager, open_picker, close_picker)
+    g.after([has_picker + ".else", has_manager + ".else", open_picker + ".else", close_picker], clear_picker)
+    g.flow(clear_picker, has_wheel, g.f(WIDGET + "RemoveFromParent", target=wheel))
     return g.data()
 
 
@@ -1415,11 +1662,11 @@ def core_decl():
 
 def core_graphs():
     graphs = {"EventGraph": core_events(), "ApplySettings": g_apply(), "BuildCatalog": g_build_catalog(), "Bindings": g_bindings(), "Discover": g_discover(),
-              "FixSlots": g_fix_slots(), "ResolveKey": g_resolve_key(), "Hook": g_hook(), "Watch": g_watch(), "Press": g_press(),
+              "FixSlots": g_fix_slots(), "Hook": g_hook(), "Watch": g_watch(), "Press": g_press(),
               "Release": g_release(), "TryOpen": g_try_open(), "OpenWheel": g_open_wheel(),
               "CloseWheel": g_close_wheel(), "Look": g_look(), "ShowPage": g_show_page(), "Turn": g_turn(),
               "Quick": g_quick(), "Commit": g_commit(), "Click": g_click(), "Edit": g_edit(), "OpenPicker": g_open_picker(),
-              "Say": g_say(), "Assign": g_assign(), "ResetPage": g_reset_page(), "SlotCatalog": g_slot_catalog(),
+              "Say": g_say(), "SendManualShout": g_send_manual_shout(), "LimitGroup": g_limit_group(), "ReleaseVoiceLimits": g_release_voice_limits(), "Assign": g_assign(), "ResetPage": g_reset_page(), "SlotCatalog": g_slot_catalog(),
               "SlotLabel": g_slot_label()}
     return {"kind": "graphs", "path": CORE, "graphs": dict(KIT["core_graphs"], **wired(graphs))}
 

@@ -47,6 +47,18 @@ def main():
         if not unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False):
             raise RuntimeError("save failed: " + path)
         unreal.log("ShoutWheelArt: imported %s -> %s" % (os.path.basename(png), path))
+    name = "SW_WheelVoiceLimit"
+    path = DEST + "/" + name
+    limit = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else tools.create_asset(
+        name, DEST, unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
+    settings = limit.get_editor_property("concurrency")
+    settings.set_editor_property("max_count", 1)
+    settings.set_editor_property("limit_to_owner", True)
+    settings.set_editor_property("resolution_rule", unreal.MaxConcurrentResolutionRule.STOP_OLDEST)
+    settings.set_editor_property("voice_steal_release_time", 0.0)
+    limit.set_editor_property("concurrency", settings)
+    if not unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False):
+        raise RuntimeError("save failed: " + path)
     unreal.log("ShoutWheelArt: done, %d textures" % len(pngs))
 
 

@@ -1,6 +1,6 @@
 """Headless test of Shout Wheel: python Tools/shout_wheel_test.py <out.json> (run by drg test shout-wheel).
 
-Spawns SW_Mod (BeginPlay: settings, catalog, default slots, the Shout key from the input settings), then builds the
+Spawns SW_Mod (BeginPlay: settings, catalog, default slots), then builds the
 labels of page 1 and page 2 as the wheel would show them. No player, no viewport: the wheel itself is not made.
 """
 import json
@@ -21,7 +21,8 @@ def labels(page):
 
 steps = [
     {"spawn": CORE, "as": "mod"},
-    {"print": "mod", "fields": ["ModVersion", "KeyFound", "WheelKey"]},
+    {"call": "mod.Press", "args": {"PressedKey": "RightMouseButton"}},
+    {"print": "mod", "fields": ["ModVersion", "WheelKey", "Discovered"]},
     {"call": "mod.ShowPage", "args": {"Dir": "0"}},
     {"print": "mod", "fields": ["TLabels"]},
     {"props": "mod", "values": {"Page": "1"}},
@@ -30,8 +31,8 @@ steps = [
 ]
 expect = [
     {"line": "TEST mod.ModVersion = ", "equals": MOD.full_version},
-    {"line": "TEST mod.KeyFound = ", "equals": "True"},
-    {"line": "TEST mod.WheelKey = ", "contains": "X"},
+    {"line": "TEST mod.WheelKey = ", "equals": "RightMouseButton"},
+    {"line": "TEST mod.Discovered = ", "equals": "False"},
     {"line": "TEST mod.TLabels = ", "equals": labels(1)},
 ]
 
@@ -45,10 +46,22 @@ steps += [
     {"print": "mod", "fields": ["Badge"]},
     {"props": "mod", "values": {"Page": "1"}},
     {"call": "mod.FixSlots"},
+    {"call": "mod.ShowPage", "args": {"Dir": "0"}},
+    {"find": CORE, "as": "repaired"},
+    {"print": "repaired", "fields": ["TLabels"]},
 ]
 expect += [
     {"line": "TEST mod.Badge = ", "equals": "P1.2  P2.1"},
+    {"line": "TEST repaired.TLabels = ", "equals": labels(1).replace(
+        catalog.CATALOG[8][0], catalog.CATALOG[1][0], 1)},
 ]
+
+steps += [
+    {"call": "mod.Discover"},
+    {"find": CORE, "as": "catalog"},
+    {"print": "catalog", "fields": ["Discovered"]},
+]
+expect.append({"line": "TEST catalog.Discovered = ", "equals": "True"})
 
 out = sys.argv[1]
 write_spec([{"kind": "worldtest", "steps": steps}], out)

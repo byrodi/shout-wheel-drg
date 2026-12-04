@@ -129,6 +129,12 @@ def _right_mouse(x, y):
     return 1.0, max(rim, button)
 
 
+def _preview_icon(x, y):
+    # The widget tints the square orange. The play triangle stays black.
+    distance = max(5 - x, (x - 12) * 0.6 + abs(y - 8))
+    return 1.0 - _cover(distance), 1.0
+
+
 def write_all(out):
     os.makedirs(out, exist_ok=True)
     for old in ("hub_fill", "hub_edge", "petal_fill", "petal_edge", "petal_bar", "pointer"):
@@ -140,7 +146,7 @@ def write_all(out):
             ("petal_fill", petal, _fill(petal_distance)),
             ("petal_edge", petal, _edge(petal_distance)),
             ("petal_bar", petal, _fill(bar_distance)),
-            ("play", (0, 0, 11, 12), _fill(lambda x, y: max(1 - x, (x - 10) * 0.6 + abs(y - 6)))),
+            ("play", (0, 0, 16, 16), _preview_icon),
             ("right_mouse", (0, 0, 16, 20), _right_mouse),
             ("pointer", (0, 0, POINTER_SIZE, POINTER_SIZE), _pointer)):
         path = os.path.join(out, name + ".png")
