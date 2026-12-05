@@ -15,7 +15,7 @@ bar orders, laser pointer lines, Bosco calls and many more.
 
 - **Hold the Shout key** (X by default; the mod uses your own binding). After 0.2 s the wheel opens: 8 numbered
   petals round the page number (1 / 4). A short press is the game's shout, as before.
-- **Move the mouse**: a pointer follows it over the wheel. The petal under it grows and lights up. The camera
+- **Move the mouse**: the wheel uses the menu cursor. The petal under it grows and lights up. The camera
   stands still while the wheel is open.
 - **Let go of the key** or **left-click** over a petal: your dwarf says it. Let go over the centre to say nothing.
 - **1-8** say that slot at once.
@@ -57,8 +57,6 @@ With [Mod Hub](https://mod.io/g/drg/m/mod-hub), the Shout Wheel page has:
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Enabled | Off: the Shout key works as in the game only | on |
-| Hold time | How long to hold the Shout key before the wheel opens (0.1 to 0.5 s) | 0.2 s |
-| Pointer speed | How fast the pointer follows the mouse (0.5 to 2.0) | 1.0 |
 
 Without Mod Hub the defaults apply.
 
@@ -76,7 +74,7 @@ a mission late does not hitch. The only network traffic is the game's own shout.
 
 Subscribe on mod.io (the link follows with the first release), or by hand:
 
-1. Download `shout-wheel-0.1.0.zip` from the [latest release](https://github.com/byrodi/shout-wheel-drg/releases/latest)
+1. Download `shout-wheel-0.2.0.zip` from the [latest release](https://github.com/byrodi/shout-wheel-drg/releases/latest)
    and unzip `shout-wheel.pak`.
 2. Add it to [mint](https://github.com/trumank/mint) as a local mod and install the profile.
 3. Start the game. With [Mod Hub](https://mod.io/g/drg/m/mod-hub) installed, the settings are on the

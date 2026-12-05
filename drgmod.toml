@@ -1,6 +1,6 @@
 id = "shout-wheel"
 name = "Shout Wheel"
-version = "0.1.0"
+version = "0.2.0"
 author = "rodionmasalov"
 folder = "_ShoutWheel"
 prefix = "SW_"

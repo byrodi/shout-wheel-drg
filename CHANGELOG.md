@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Changed
+
+- The wheel uses the menu cursor and opens after a fixed 0.20 seconds.
+- Removed the Hold time and Pointer speed sliders from Mod Hub.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -20,5 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RESET PAGE puts a page's default shouts back.
 - Mod Hub page: Enabled, hold time, pointer speed.
 
-[unreleased]: https://github.com/byrodi/shout-wheel-drg/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/byrodi/shout-wheel-drg/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/byrodi/shout-wheel-drg/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/byrodi/shout-wheel-drg/releases/tag/v0.1.0
