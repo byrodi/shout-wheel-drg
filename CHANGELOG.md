@@ -7,13 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
 ### Added
 
-- Shout wheel: hold the Shout key, point, release or click. 8 numbered petals round the page number and page diamonds, a pointer that
-  follows the mouse, petals that grow and light up under it. 4 pages of 8 vanilla shouts, heard by every player.
-- 1-8 say a slot at once while the wheel is open.
-- Pages turn with Q / E or the mouse wheel.
-- Browse vanilla dialog groups by category, name or subtitle.
-- Assign a shout with one click and preview a random line using the adjacent play button.
-- See page and slot assignments beside each shout.
+- Shout wheel: hold the Shout key, point at a shout, let go or left-click. 8 numbered petals on 4 pages, a pointer
+  that follows the mouse, petals that grow and light up under it. A short press is the game's shout, as before.
+- 1-8 say a slot at once. Q / E or the mouse wheel turn the pages.
+- Every player hears the shout, also players without the mod.
+- Editor: right-click a petal or click MENU, pick a slot, click a shout. Any of the game's shouts, with
+  categories, search by name or subtitle, a local preview and page and slot badges.
+- RESET PAGE puts a page's default shouts back.
 - Mod Hub page: Enabled, hold time, pointer speed.
+
+[unreleased]: https://github.com/byrodi/shout-wheel-drg/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/byrodi/shout-wheel-drg/releases/tag/v0.1.0

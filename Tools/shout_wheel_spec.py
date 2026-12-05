@@ -73,7 +73,6 @@ TEXTURE = "/Script/Engine.Texture2D"
 VEC2 = "/Script/CoreUObject.Vector2D"
 WIDGET = UMG + "Widget:"
 TEXTBLOCK = UMG + "TextBlock:"
-IMAGE = UMG + "Image:"
 BORDER = UMG + "Border:"
 
 # Textures: the wheel's own shapes (Tools/shout_wheel_art.py, imported by the [[pre]] step), loaded by path at
@@ -177,10 +176,6 @@ def ease(g, x):
     """1 - (1 - x)^3: fast out, soft landing."""
     inv = g.fsub("1", x)
     return g.fsub("1", g.fmul(inv, g.fmul(inv, inv)))
-
-
-def lerp(g, a, b, alpha):
-    return g.k("Lerp", A=a, B=b, Alpha=alpha)
 
 
 # ============================================================================= UI/SW_Wheel
@@ -598,6 +593,8 @@ def entry_graphs():
 # ============================================================================= UI/SW_Picker (editor window)
 
 CATEGORIES = ("ALL", "LASER POINTER", "BAR", "BOSCO")
+# Path parts of each category after ALL. A bare "Bar" also caught Barley, Barrel and Barrage (game pak, 2026-12-05).
+CATEGORY_KEYS = (("Laserpoint",), ("/Bar/", "Shout_Bar", "Beer"), ("Bosco",))
 PANEL_W, PANEL_H = 1120, 860
 
 
@@ -807,8 +804,12 @@ def g_discover():
     g.flow(each + ".Completed", members + ".Exec")
     g.flow(members + ".LoopBody", add_all)
     tails = [add_all]
-    for category, keyword in enumerate(("Laserpoint", "Bar", "Bosco"), 1):
-        hit = g.br(g.rv(KSTR + ":Contains", SearchIn=group_path, Substring=keyword, bUseCase="false"))
+    for category, keywords in enumerate(CATEGORY_KEYS, 1):
+        found = [g.rv(KSTR + ":Contains", SearchIn=group_path, Substring=k, bUseCase="false") for k in keywords]
+        any_ = found[0]
+        for other in found[1:]:
+            any_ = g.or_(any_, other)
+        hit = g.br(any_)
         add = g.f(KARR + ":Array_Add", TargetArray=g.v("Members%d" % category), NewItem=index)
         g.after(tails, hit)
         g.flow(hit, add)
@@ -1154,7 +1155,7 @@ def picker_graphs():
 
 KEY_ACTIONS = [("MouseScrollUp", "Turn", {"Dir": "-1"}), ("MouseScrollDown", "Turn", {"Dir": "1"}),
                ("Q", "Turn", {"Dir": "-1"}), ("E", "Turn", {"Dir": "1"}),
-               ("LeftMouseButton", "Click", {}), ("RightMouseButton", "Edit", {})] + \
+               ("LeftMouseButton", "Click", {})] + \
               [(name, "Quick", {"Slot": str(i)}) for i, name in
                enumerate(["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"])]
 
@@ -1178,6 +1179,13 @@ def keys_graphs():
         g.node(k, "inputkey", key=key, consume=True)
         ok = g.br(g.valid(g.v("Core")))
         g.flow(k + ".Pressed", ok, g.f(cls(CORE) + ":" + fn, target=g.v("Core"), **pins))
+    # MenuBack also uses RMB: consume the press and open the editor on the release, so the window does not get
+    # the release and close again.
+    core = g.v("Core")
+    g.node("editClick", "inputkey", key="RightMouseButton", consume=True)
+    g.flow("editClick.Pressed", g.br(g.valid(core)), g.put("EditHeld", "true", cls(CORE), core))
+    g.flow("editClick.Released", g.br(g.valid(core)), g.br(g.v("EditHeld", cls(CORE), core)),
+           g.f(cls(CORE) + ":Edit", target=core))
     # Release on the component that consumes the wheel's shortcuts. A raw release also
     # works after a modifier is up or the player's binding has changed since the press.
     g.node("shout", "inputaction", action=SHOUT_ACTION, consume=False)
@@ -1200,9 +1208,9 @@ def core_members():
         t("VoiceLimit", "object", VOICE_LIMIT), t("LimitedGroupPaths", "string", array=True),
         t("LimitedSoundPaths", "string", array=True),
         t("LimitedSounds", "object", SOUND, array=True), t("Overrides", "object", SOUND, array=True),
-        t("ModVersion", "string", default=MOD.full_version), t("InMission", "bool", default="true"),
+        t("ModVersion", "string", default=MOD.full_version),
         t("Wheel", "object", cls(WHEEL)), t("PickerWindow", "object", cls(PICKER)), t("Keys", "object", cls(KEYS)), t("Ctrl", "object", PC),
-        t("WheelKey", "struct", KEY), t("IsOpen", "bool"),
+        t("WheelKey", "struct", KEY), t("IsOpen", "bool"), t("EditHeld", "bool"),
         t("LookBlocked", "bool"), t("Page", "int"),
         t("CatPaths", "string", array=True), t("CatLabels", "string", array=True),
         t("PageNames", "string", array=True), t("Defaults", "string", array=True), t("TIdx", "int"),
@@ -1286,10 +1294,23 @@ def g_fix_slots():
 
 
 def g_hook():
-    """Every HOOK_EVERY s until the player controller exists: listen to keys, make the key actor."""
+    """Bind to the controller possessing the local dwarf after travel. Reuse the key actor."""
     g = G()
     pc = g.rv(GS + ":GetPlayerController", PlayerIndex="0")
+    dwarf = g.rv(GFL + ":GetLocalPlayerCharacter")
+    pawn = g.rv(CONTROLLER + ":K2_GetPawn", target=pc)
     has = g.br(g.valid(pc))
+    ready = g.br(g.and_(g.valid(dwarf), g.k("EqualEqual_ObjectObject", A=pawn, B=dwarf)))
+    retry = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Hook", Time=num(HOOK_EVERY), bLooping="false")
+    changed = g.br(g.k("NotEqual_ObjectObject", A=pc, B=g.v("Ctrl")))
+    old = g.br(g.valid(g.v("Ctrl")))
+    disable = g.f(ACTOR + ":DisableInput", target=g.me(), PlayerController=g.v("Ctrl"))
+    opened = g.br(g.v("IsOpen"))
+    close = g.f("CloseWheel", Said="false")
+    widget = g.br(g.valid(g.v("Wheel")))
+    remove = g.f(WIDGET + "RemoveFromParent", target=g.v("Wheel"))
+    clear = g.put("Wheel")
+    needs_keys = g.br(g.not_(g.valid(g.v("Keys"))))
     stop = g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Hook")
     keep = g.put("Ctrl", pc)
     listen = g.f(ACTOR + ":EnableInput", target=g.me(), PlayerController=g.v("Ctrl"))
@@ -1298,7 +1319,15 @@ def g_hook():
                 CollisionHandlingOverride="AlwaysSpawn", Owner=g.me())
     finish = g.f(GS + ":FinishSpawningActor", Actor="@%s.ReturnValue" % spawn, SpawnTransform=xform)
     cast, keys = g.cast_to(cls(KEYS), "@%s.ReturnValue" % finish)
-    g.flow("entry", has, stop, keep, listen, spawn, finish, cast, g.put("Keys", keys),
+    g.flow("entry", has, ready, stop, changed, old, opened, close, disable)
+    g.after([has + ".else", ready + ".else", cast + ".CastFailed"], retry)
+    g.flow(opened + ".else", disable)
+    g.after([old + ".else", disable], widget)
+    g.flow(widget, remove, clear)
+    g.after([clear, widget + ".else"], keep)
+    g.flow(keep, listen, needs_keys)
+    g.flow(changed + ".else", needs_keys)
+    g.flow(needs_keys, spawn, finish, cast, g.put("Keys", keys),
            g.put("Core", g.me(), cls(KEYS), g.v("Keys")))
     return g.data()
 
@@ -1317,7 +1346,7 @@ def g_release():
     same = g.rv(KINPUT + ":EqualEqual_KeyKey", A="@entry.ReleasedKey", B=g.v("WheelKey"))
     open_ = g.br(g.and_(g.v("IsOpen"), same))
     no_window = g.br(g.not_(g.valid(g.rv(GFL + ":GetTopWindow"))))
-    g.flow("entry", open_, no_window, g.f("Commit"))
+    g.flow("entry", open_, g.br(g.not_(g.v("EditHeld"))), no_window, g.f("Commit"))
     g.flow(no_window + ".else", g.f("CloseWheel", Said="false"))
     return g.data()
 
@@ -1341,12 +1370,15 @@ def g_open_wheel():
     made = [make, cast, g.put("Wheel", wheel),
             g.f(UMG + "UserWidget:AddToViewport", target=g.v("Wheel"), ZOrder=str(ZORDER)),
             g.f(cls(WHEEL) + ":Prepare", target=g.v("Wheel")), g.f("ApplySettings")]
-    show = [g.put("IsOpen", "true"), g.f(cls(WHEEL) + ":Open", target=g.v("Wheel")), g.f("ShowPage", Dir="0"),
+    ctrl = g.v("Ctrl")
+    tags = g.v("Tags", ACTOR, ctrl)
+    available = g.not_(g.rv(ACTOR + ":ActorHasTag", target=ctrl, Tag="DRGToolkit.DanceWheel.Open"))
+    show = [g.f(KARR + ":Array_AddUnique", TargetArray=tags, NewItem="DRGToolkit.ShoutWheel.Open"), g.put("IsOpen", "true"), g.f(cls(WHEEL) + ":Open", target=g.v("Wheel")), g.f("ShowPage", Dir="0"),
             g.f("Look", Block="true"), g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Watch",
                                            Time=num(WATCH_EVERY), bLooping="true")]
     keys = g.br(g.valid(g.v("Keys")))
     enable = g.f(ACTOR + ":EnableInput", target=g.v("Keys"), PlayerController=g.v("Ctrl"))
-    g.flow("entry", has, *show, keys, enable)
+    g.flow("entry", g.br(g.valid(ctrl)), g.br(available), has, *show, keys, enable)
     g.flow(has + ".else", *made, show[0])
     return g.data()
 
@@ -1356,6 +1388,8 @@ def g_watch():
     wheel and gives the camera back."""
     g = G()
     held = g.rv(PC + ":IsInputKeyDown", target=g.v("Ctrl"), Key=g.v("WheelKey"))
+    edit_down = g.rv(PC + ":IsInputKeyDown", target=g.v("Ctrl"), Key="RightMouseButton")
+    held = g.or_(g.and_(g.v("EditHeld"), edit_down), g.and_(g.not_(g.v("EditHeld")), held))
     window = g.valid(g.rv(GFL + ":GetTopWindow"))
     lost = g.br(g.and_(g.v("IsOpen"), g.or_(g.not_(g.and_(g.valid(g.v("Ctrl")), held)), window)))
     g.flow("entry", lost, g.f("CloseWheel", Said="false"))
@@ -1366,7 +1400,7 @@ def g_close_wheel():
     g = G()
     has = g.br(g.valid(g.v("Wheel")))
     keys = g.br(g.valid(g.v("Keys")))
-    g.flow("entry", g.put("IsOpen", "false"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Watch"),
+    g.flow("entry", g.f(KARR + ":Array_RemoveItem", TargetArray=g.v("Tags", ACTOR, g.v("Ctrl")), Item="DRGToolkit.ShoutWheel.Open"), g.put("IsOpen", "false"), g.put("EditHeld", "false"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Watch"),
            g.f("Look", Block="false"), has,
            g.f(cls(WHEEL) + ":Close", target=g.v("Wheel"), Said="@entry.Said"), keys,
            g.f(ACTOR + ":DisableInput", target=g.v("Keys"), PlayerController=g.v("Ctrl")))
@@ -1447,7 +1481,8 @@ def g_edit():
     hover = g.v("Hover", cls(WHEEL), g.v("Wheel"))
     slot = g.k("Max", A=hover, B="0")
     page = g.v("Page")
-    g.flow("entry", ok, g.f("CloseWheel", Said="false"), g.f("OpenPicker", NewPage=page, NewSlot=slot))
+    g.flow("entry", ok, g.f("CloseWheel", Said="false"), g.br(g.not_(g.valid(g.rv(GFL + ":GetTopWindow")))),
+           g.f("OpenPicker", NewPage=page, NewSlot=slot))
     return g.data()
 
 
@@ -1620,10 +1655,22 @@ def core_events():
     EndPlay: restore camera input and dispose of the input actor and widgets."""
     g = G()
     g.node("begin", "event", name="ReceiveBeginPlay", **{"class": ACTOR})
-    hook = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="Hook", Time=num(HOOK_EVERY), bLooping="true")
-    g.flow("begin", g.f("LoadSettings"), g.f("BuildCatalog"),
+    gi = g.rv(GFL + ":GetFSDGameInstance")
+    owner = FSD + "FSDGameInstance"
+    event = "OnLocalPlayerCharacterSet"
+    g.node("pawnChanged", "customevent", name="ShoutPawnChanged", signature=owner + ":" + event)
+    g.flow("pawnChanged", g.f("Hook"))
+    for name, kind in [("subscribePawn", "adddelegate"), ("unsubscribePawn", "removedelegate")]:
+        g.node(name, kind, name=event, **{"class":owner})
+        g.pins(name, {"self":gi})
+        g.link("pawnChanged.OutputDelegate", name + ".Delegate")
+    has_gi = g.br(g.valid(gi))
+    g.flow("begin", has_gi, "subscribePawn")
+    load = g.f("LoadSettings")
+    g.after([has_gi + ".else", "subscribePawn"], load)
+    g.flow(load, g.f("BuildCatalog"),
            g.f("FixSlots"),
-           g.f("SpawnHub"), hook, g.f("Hook"))
+           g.f("SpawnHub"), g.f("Hook"))
 
     g.node("shout", "inputaction", action=SHOUT_ACTION, consume=False)
     g.flow("shout.Pressed", g.f("Press", PressedKey="@shout.Key"))
@@ -1639,9 +1686,17 @@ def core_events():
     close_picker = g.f(WINDOWWIDGET + ":CloseThisWindow", target=picker)
     clear_picker = g.put("PickerWindow")
     has_wheel = g.br(g.valid(wheel))
-    g.flow("end", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="ReleaseVoiceLimits"),
+    has_ctrl = g.br(g.valid(g.v("Ctrl")))
+    release_tag = g.f(KARR + ":Array_RemoveItem", TargetArray=g.v("Tags", ACTOR, g.v("Ctrl")), Item="DRGToolkit.ShoutWheel.Open")
+    has_instance = g.br(g.valid(gi))
+    g.flow("end", has_instance, "unsubscribePawn")
+    g.after([has_instance + ".else", "unsubscribePawn"], has_ctrl)
+    g.flow(has_ctrl, release_tag)
+    teardown = g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="TryOpen")
+    g.after([has_ctrl + ".else", release_tag], teardown)
+    g.flow(teardown, g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="ReleaseVoiceLimits"),
            g.f("ReleaseVoiceLimits"), g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Hook"),
-           g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="TryOpen"),
+
            g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="Watch"), g.f("Look", Block="false"),
            has_keys, destroy_keys)
     g.after([destroy_keys, has_keys + ".else"], has_picker)
@@ -1679,8 +1734,7 @@ def assets():
             core_graphs(), keys_graphs(), entry_graphs(), picker_graphs(),
             KIT["page"], KIT["hub"],
             {"kind": "blueprint", "path": ROOT + "InitCave", "parent": cls(CORE)},
-            {"kind": "blueprint", "path": ROOT + "InitSpacerig", "parent": cls(CORE),
-             "class_defaults": {"InMission": "False"}}]
+            {"kind": "blueprint", "path": ROOT + "InitSpacerig", "parent": cls(CORE)}]
 
 
 if __name__ == "__main__":
